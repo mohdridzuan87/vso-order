@@ -335,7 +335,7 @@
     var notesTop = pricingEnd - 12 * RH;
     var remH = Math.max(4 * RH, notesTop - RH - ry);
     rect(RX, ry, RW, remH);
-    txt(d.remarks, RX, ry, RW, remH, { pad: 4, top: true, size: 17 }); /* 17 pt (Wan); shrinks only if text is too long */
+    txt(d.remarks, RX, ry, RW, remH, { pad: 4, top: true, size: 10.2 }); /* 17 pt made 40% smaller (Wan, 2 Dis 2026); shrinks only if text is too long */
     rect(RX, notesTop, RW, pricingEnd - notesTop);
     var ny = notesTop + 2;
     ny += para("Please Note:", RX + 3, ny, RW - 6, FS * 0.92, true);
