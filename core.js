@@ -100,7 +100,9 @@
         var n = parseFloat(amt.replace(/,/g, ""));
         var whole = amt.replace(/,/g, "").split(".")[0].replace(/^0+/, "");
         if (!isFinite(n) || whole.length <= 4) return label + " " + amt;
-        return label + " " + money(n);
+        /* no ".00" (Wan, 4 Dec 2026): 109,100.00 -> 109,100; real decimals such as .50 are kept */
+        var s = money(n);
+        return label + " " + s.replace(/\.00$/, "");
       });
   }
   /* Same rule, applied while typing: as soon as the loan amount has more than 4 digits it shows as 70,000.00 and the
@@ -116,8 +118,7 @@
     var hadDot = m[4].length > 0;
     var decDigits = m[4].replace(/\./g, "").slice(0, 2);
     var intText = intDigits.length > 4 ? intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : intDigits;
-    var decText = hadDot ? "." + decDigits : (intDigits.length > 4 ? ".00" : "");
-    if (intDigits.length <= 4 && decDigits === "00") decText = ""; /* deleting digits down to 4: drop the automatic .00 */
+    var decText = hadDot ? "." + decDigits : ""; /* no automatic .00 any more (Wan, 4 Dec 2026) */
     var amt = intText + decText;
     var head = text.slice(0, m.index) + m[1] + " ";
     var out = head + amt + text.slice(amtEnd);
