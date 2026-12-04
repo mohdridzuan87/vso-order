@@ -503,8 +503,10 @@
         el("div", { class: "amt", text: "Due: " + rm(c.dueCust) })]);
       var dup = el("button", { class: "small", text: "Copy" });
       var del = el("button", { class: "small danger", text: "Delete" });
-      var card = el("div", { class: "order" }, [info, el("div", { class: "acts" }, [dup, del])]);
+      var fu = el("button", { class: "small", text: "Follow Up" });
+      var card = el("div", { class: "order" }, [info, el("div", { class: "acts" }, [fu, dup, del])]);
       info.addEventListener("click", function () { openOrder(o.id); });
+      fu.addEventListener("click", function () { copyForFollowUp(o.data); });
       dup.addEventListener("click", function () {
         var copy = { id: uid(), updated: Date.now(), data: JSON.parse(JSON.stringify(o.data)) };
         delete copy.data.sig_customer; delete copy.data.sig_exec; copy.data.orderno = ""; copy.data.date = V.today();
@@ -517,6 +519,26 @@
       });
       box.appendChild(card);
     });
+  }
+  /* ---------- hand-over to the Follow Up Cust app ----------
+     Copies the customer details as text ("VSO1:" + JSON). In Follow Up Cust, tap "Add Data From VSO" > Paste.
+     Works even when the two apps do not share phone storage (e.g. both installed on the iPhone Home Screen). */
+  var FU_KEYS = ["orderno", "date", "name", "ic", "email", "tel_mobile", "tel_home", "tel_office", "model_desc", "colour_desc"];
+  function legacyCopy(s) {
+    return new Promise(function (res, rej) {
+      var ta = el("textarea", { readonly: "readonly" }); ta.value = s;
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, s.length);
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* blocked */ }
+      document.body.removeChild(ta); ok ? res() : rej(new Error("copy blocked"));
+    });
+  }
+  function copyForFollowUp(d) {
+    var out = {}; FU_KEYS.forEach(function (k) { if (d[k]) out[k] = String(d[k]); });
+    var s = "VSO1:" + JSON.stringify(out);
+    var p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(s).catch(function () { return legacyCopy(s); }) : legacyCopy(s);
+    p.then(function () { toast("Copied. Open Follow Up Cust > Add Data From VSO > Paste"); })
+      .catch(function () { toast("Could not copy - allow clipboard access and try again"); });
   }
   function openOrder(id) {
     var o = orders.find(function (x) { return x.id === id; });
