@@ -617,6 +617,14 @@
   $("newBtn").addEventListener("click", newOrder);
   $("backBtn").addEventListener("click", function () { if (location.hash === "#edit") history.back(); else showList(); });
   $("pdfBtn").addEventListener("click", openSheet);
+  $("saveBtn").addEventListener("click", function () {
+    if (!current) return;
+    clearTimeout(saveTimer);
+    current.updated = Date.now();
+    var i = orders.findIndex(function (o) { return o.id === current.id; });
+    if (i < 0) orders.unshift(current); else orders[i] = current;
+    if (saveAll(orders)) toast("Saved");
+  });
   $("sheetClose").addEventListener("click", closeSheet);
   $("sheet").addEventListener("click", function (e) { if (e.target.id === "sheet") closeSheet(); });
   window.addEventListener("hashchange", function () { if (location.hash !== "#edit" && current) showList(); });

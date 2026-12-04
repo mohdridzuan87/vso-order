@@ -80,12 +80,14 @@ details.sec[open] > summary { border-bottom: 1px solid var(--line); }
 .sig canvas { width: 100%; height: 160px; background: #fff; border: 1px dashed #999; border-radius: 8px; touch-action: none; display: block; }
 .sig .sigbar { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 13px; color: var(--muted); }
 
-.spacer { height: 130px; }
+.spacer { height: 175px; }
 .editbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #fff; border-top: 1px solid var(--line);
   display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 14px; padding-bottom: max(10px, env(safe-area-inset-bottom));
   box-shadow: 0 -2px 8px rgba(0,0,0,.08); text-align: center; }
 .editbar .due { min-width: 0; }
-.editbar #pdfBtn { min-width: 60%; max-width: 360px; }
+.editbar #pdfBtn, .editbar #saveBtn { min-width: 60%; max-width: 360px; }
+.secondary { background: #fff; color: var(--red); border: 2px solid var(--red); border-radius: 10px; padding: 10px 22px; font-weight: 700; font-size: 16px; }
+.secondary:active { background: #fdecec; }
 .editbar small { display: block; color: var(--muted); font-size: 11px; }
 .editbar b { font-size: 18px; color: var(--red); }
 .primary { background: var(--red); color: #fff; border: 0; border-radius: 10px; padding: 12px 22px; font-weight: 700; font-size: 16px; }
