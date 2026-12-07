@@ -523,7 +523,7 @@
   /* ---------- hand-over to the Follow Up Cust app ----------
      Copies the customer details as text ("VSO1:" + JSON). In Follow Up Cust, tap "Add Data From VSO" > Paste.
      Works even when the two apps do not share phone storage (e.g. both installed on the iPhone Home Screen). */
-  var FU_KEYS = ["orderno", "date", "name", "ic", "email", "tel_mobile", "tel_home", "tel_office", "model_desc", "colour_desc"];
+  var FU_KEYS = ["orderno", "date", "name", "ic", "email", "address", "postcode", "tel_mobile", "tel_home", "tel_office", "model_desc", "colour_desc"];
   function legacyCopy(s) {
     return new Promise(function (res, rej) {
       var ta = el("textarea", { readonly: "readonly" }); ta.value = s;
