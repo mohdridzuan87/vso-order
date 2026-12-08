@@ -9,14 +9,18 @@
   function load() {
     try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; }
   }
-  function saveAll(list) {
-    try { localStorage.setItem(STORE, JSON.stringify(list)); return true; }
+  /* noSync: the save comes from a Google Drive sync itself (do not start another sync) */
+  function saveAll(list, noSync) {
+    try { localStorage.setItem(STORE, JSON.stringify(list)); if (!noSync) scheduleSync(); return true; }
     catch (e) { toast("Could not save - phone storage is full."); return false; }
   }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
   var orders = load();
   var current = null; /* {id, updated, data} */
+  /* A deleted order stays as a marker {id, updated, deleted: true, data: {}} so the delete also reaches
+     the other phones through Google Drive. Everything on screen uses live(). */
+  function live() { return orders.filter(function (o) { return !o.deleted; }); }
 
   /* ---------- form schema ---------- */
   var T = function (key, label, o) { return Object.assign({ key: key, label: label, type: "text" }, o || {}); };
@@ -473,9 +477,13 @@
   }
 
   var saveTimer = null;
-  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveCurrent, 300); }
+  /* dirty: the open order was really changed. Only then does its "updated" time move, so just opening an
+     order and going back never makes this phone's copy look newer than an edit made on another phone. */
+  var dirty = false;
+  function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(saveCurrent, 300); }
   function saveCurrent() {
-    if (!current) return;
+    if (!current || !dirty) return;
+    dirty = false;
     current.updated = Date.now();
     var i = orders.findIndex(function (o) { return o.id === current.id; });
     if (i < 0) orders.unshift(current); else orders[i] = current;
@@ -494,8 +502,14 @@
   function renderList() {
     orders.sort(function (a, b) { return b.updated - a.updated; });
     var box = $("orderList"); box.innerHTML = "";
-    $("emptyMsg").hidden = orders.length > 0;
-    orders.forEach(function (o) {
+    var shown = live();
+    $("emptyMsg").hidden = shown.length > 0;
+    if (SYNC.on && window.Drive && !Drive.connected()) {
+      var rb = el("button", { type: "button", class: "banner", text: "☁ Reconnect Google Drive to sync" });
+      rb.addEventListener("click", function () { syncNow(true); });
+      box.appendChild(rb);
+    }
+    shown.forEach(function (o) {
       var d = o.data, c = V.compute(d);
       var info = el("div", { class: "info" }, [
         el("div", { class: "name", text: d.name || "(no name yet)" }),
@@ -515,7 +529,7 @@
       });
       del.addEventListener("click", function () {
         if (!confirm("Delete the order for " + (d.name || "this customer") + "? This cannot be undone.")) return;
-        orders = orders.filter(function (x) { return x.id !== o.id; }); saveAll(orders); renderList();
+        o.deleted = true; o.data = {}; o.updated = Date.now(); saveAll(orders); renderList();
       });
       box.appendChild(card);
     });
@@ -541,9 +555,9 @@
       .catch(function () { toast("Could not copy - allow clipboard access and try again"); });
   }
   function openOrder(id) {
-    var o = orders.find(function (x) { return x.id === id; });
+    var o = orders.find(function (x) { return x.id === id && !x.deleted; });
     if (!o) return;
-    current = o;
+    current = o; dirty = false;
     $("listView").hidden = true; $("editView").hidden = false; $("editBar").hidden = false;
     $("backBtn").hidden = false; $("title").textContent = "Retail Customer Order";
     fillForm(o.data);
@@ -552,7 +566,7 @@
   }
   function newOrder() {
     var o = { id: uid(), updated: Date.now(), data: V.emptyOrder() };
-    var last = orders[0] && orders[0].data;
+    var last = live()[0] && live()[0].data;
     if (last) ["outlet_code", "sa_name", "sa_staff", "sig_name", "sig_desig"].forEach(function (k) {
       if (last[k]) o.data[k] = last[k];
     });
@@ -623,6 +637,7 @@
   }
   function closeSheet() {
     $("sheet").hidden = true;
+    $("sheet").dataset.drive = "";
     var u = $("sheet").dataset.url;
     if (u) setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
   }
@@ -632,6 +647,210 @@
     var t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
   }
+
+  /* ---------- Google Drive sync (optional, same way as the Follow Up Cust app) ----------
+     The orders are kept in the user's own Google Drive (file "Data VSO Order" in the folder
+     "App VSO Order - Wan Jasni"). Changes are merged per order by their "updated" time, never replaced as a whole:
+     a new phone first reads EVERY data file, makes a "(backup YYYY-MM-DD)" copy, then writes the merged list.
+     A file that cannot be read stops the sync with nothing written. Sync runs ~2.5 s after a change, when the app
+     is opened or comes back to the screen, and every minute while it is open. */
+  var SK = "vso.drive.set";
+  var SYNC = (function () { try { return JSON.parse(localStorage.getItem(SK)) || {}; } catch (e) { return {}; } })();
+  function saveSet() { try { localStorage.setItem(SK, JSON.stringify(SYNC)); } catch (e) { /* full */ } }
+  var syncing = false, syncAgain = false, syncState = "", syncErr = "", syncTimer = null;
+  function scheduleSync() {
+    if (!SYNC.on || !window.Drive) return;
+    clearTimeout(syncTimer); syncTimer = setTimeout(function () { syncNow(false); }, 2500);
+  }
+  function syncSoon() { /* right after Save: do not wait */
+    if (!SYNC.on || !window.Drive) return;
+    clearTimeout(syncTimer);
+    if (syncing) { syncAgain = true; return; }
+    syncNow(false);
+  }
+  function mergeOrders(a, b) {
+    var m = {}, out = [];
+    (a || []).concat(b || []).forEach(function (o) {
+      if (!o || !o.id) return;
+      var k = m[o.id];
+      if (k === undefined) { m[o.id] = out.length; out.push(o); }
+      else if ((o.updated || 0) > (out[k].updated || 0)) out[k] = o;
+    });
+    return out;
+  }
+  /* fingerprint of the list: which orders and how recent (to skip uploads when nothing changed) */
+  function sig(list) {
+    return list.map(function (o) { return o.id + ":" + (o.updated || 0) + (o.deleted ? "x" : ""); }).sort().join("|");
+  }
+  var validDoc = function (d) { return d && Array.isArray(d.orders); };
+  function today() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function when(iso) {
+    if (!iso) return "never";
+    var d = new Date(iso);
+    return d.getDate() + " " + MON[d.getMonth()] + " " + d.getFullYear() + ", " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+  /* put the merged list on this phone; the order that is open stays as it is while it has unsaved typing */
+  function adopt(merged) {
+    orders = merged;
+    if (current) {
+      var m = orders.find(function (o) { return o.id === current.id; });
+      var typing = document.activeElement && $("form").contains(document.activeElement);
+      if (m && m !== current) {
+        if (!dirty && !typing && !m.deleted) { current = m; fillForm(m.data); }
+        else if (!m.deleted || dirty) orders[orders.indexOf(m)] = current;
+      }
+    }
+    saveAll(orders, true);
+    if (!$("listView").hidden) renderList();
+  }
+  function syncNow(interactive) {
+    if (!window.Drive) return Promise.resolve();
+    if (syncing) { syncAgain = true; return Promise.resolve(); }
+    saveCurrent();
+    syncing = true; syncState = "busy"; updateCloud();
+    var fileId = SYNC.fileId || "", remoteMod = "";
+    return Promise.resolve().then(function () {
+      if (Drive.hasToken()) return;
+      if (!interactive && !Drive.canRefresh()) throw new Error("NEED_SIGNIN");
+      return Drive.getToken(interactive && !SYNC.email, SYNC.email, interactive);
+    }).then(function () {
+      if (!fileId) return null;
+      return Drive.meta(fileId).then(function (m) {
+        if (m.trashed) { fileId = ""; return null; }
+        remoteMod = m.modifiedTime || "";
+        /* nothing new in Drive and nothing new here: done */
+        if (remoteMod && remoteMod === SYNC.mod && sig(orders) === SYNC.sig) return "same";
+        return Drive.read(fileId).then(function (d) { if (!validDoc(d)) throw new Error("REMOTE_UNREADABLE"); return { remote: d, first: false }; });
+      }, function (e) { if (/ 404/.test(e.message)) { fileId = ""; return null; } throw e; });
+    }).then(function (st) {
+      if (st || fileId) return st;
+      /* first link on this phone (or the file was deleted): read every data file in Drive and merge them all */
+      return Drive.findFiles().then(function (files) {
+        var all = [], best = null, bestN = -1;
+        return files.reduce(function (p, f) {
+          return p.then(function () {
+            return Drive.read(f.id).then(function (d) {
+              if (!validDoc(d)) throw new Error("REMOTE_UNREADABLE");
+              all = mergeOrders(all, d.orders);
+              if (d.orders.length > bestN) { best = f; bestN = d.orders.length; }
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          if (!best) return null;
+          fileId = best.id;
+          return { remote: { orders: all }, first: true };
+        });
+      });
+    }).then(function (st) {
+      if (st === "same") return null;
+      var changed = true;
+      if (st) {
+        var merged = mergeOrders(orders, st.remote.orders);
+        var have = {}; merged.forEach(function (o) { have[o.id] = 1; });
+        if (st.remote.orders.some(function (o) { return o && o.id && !have[o.id]; })) throw new Error("MERGE_GUARD");
+        changed = sig(merged) !== sig(st.remote.orders);
+        adopt(merged);
+        if (st.first && st.remote.orders.length) {
+          return Drive.copy(fileId, Drive.fileName() + " (backup " + today() + ")").then(function () { return true; });
+        }
+      }
+      return changed || !fileId;
+    }).then(function (upload) {
+      if (!upload) return null;
+      var payload = { app: "VSO Order", version: 1, updatedAt: new Date().toISOString(), orders: orders };
+      return (fileId ? Drive.update(fileId, payload) : Drive.create(payload)).then(function (r) {
+        fileId = r.id || fileId; remoteMod = r.modifiedTime || "";
+      });
+    }).then(function () {
+      if (SYNC.folderFor === fileId) return;
+      return Drive.toFolder(fileId).then(function () { SYNC.folderFor = fileId; }, function (e) { if (e.message === "AUTH_EXPIRED") throw e; });
+    }).then(function () {
+      SYNC.fileId = fileId; SYNC.mod = remoteMod; SYNC.sig = sig(orders); SYNC.lastSync = new Date().toISOString();
+      return SYNC.email ? "" : Drive.email();
+    }).then(function (em) {
+      if (em) SYNC.email = em;
+      saveSet(); syncState = ""; syncErr = "";
+      if (interactive) toast("Synced with Google Drive");
+    }).catch(function (e) {
+      syncState = e.message === "NEED_SIGNIN" ? "" : "err"; syncErr = e.message;
+      if (interactive) toast(e.message === "NO_CLIENT_ID" ? "Google Drive is not set up (no client ID)"
+        : /REMOTE_UNREADABLE|MERGE_GUARD/.test(e.message) ? "Sync stopped to keep your data safe - nothing was written. Try again later."
+        : "Sync failed: " + e.message);
+    }).then(function () {
+      syncing = false; updateCloud();
+      if (!$("listView").hidden) renderList();
+      if (!$("sheet").hidden && $("sheet").dataset.drive) driveSheet();
+      if (syncAgain) { syncAgain = false; setTimeout(function () { syncNow(false); }, 200); }
+    });
+  }
+  function signIn() {
+    SYNC.on = true; saveSet();
+    return syncNow(true).then(function () {
+      if (!Drive.connected()) { SYNC.on = false; saveSet(); }
+      updateCloud(); driveSheet();
+    });
+  }
+  function disconnect() {
+    if (!confirm("Disconnect Google Drive on this phone? Your orders stay on this phone and in Google Drive.")) return;
+    Drive.forget();
+    SYNC = {}; saveSet(); updateCloud(); renderList(); driveSheet();
+  }
+  function updateCloud() {
+    var b = $("cloudBtn"); if (!b) return;
+    b.hidden = !window.Drive;
+    var st = !SYNC.on ? "" : syncState === "busy" ? "busy" : syncState === "err" ? "err" : window.Drive && Drive.connected() ? "on" : "off";
+    b.className = "iconbtn cloudbtn " + st;
+    b.title = !SYNC.on ? "Google Drive: not connected" : st === "on" ? "Google Drive: connected" : st === "busy" ? "Syncing..." : st === "err" ? "Sync problem" : "Google Drive: reconnect";
+  }
+  function driveSheet() {
+    var ok = SYNC.on && Drive.connected();
+    $("sheetTitle").textContent = "Google Drive sync";
+    var body = $("sheetBody"); body.innerHTML = "";
+    $("sheet").dataset.url = ""; $("sheet").dataset.drive = "1";
+    var info = el("div", { class: "drv" });
+    if (!SYNC.on) {
+      info.appendChild(el("p", { text: "Keep every VSO order in your own Google Drive, the same as the Follow Up Cust app. Sign in on each phone or tablet with the same Google account and the orders stay the same on all of them." }));
+      info.appendChild(el("p", { class: "muted", text: "Lost or changed phone? Sign in again and all orders come back. Saved in Drive folder \"" + Drive.folderName() + "\"." }));
+      body.appendChild(info);
+      var si = el("button", { type: "button", class: "primary act", text: "Sign in with Google" });
+      si.addEventListener("click", signIn);
+      body.appendChild(si);
+    } else {
+      info.appendChild(el("p", {}, [el("b", { text: ok ? "Connected" : "Needs reconnect" }), document.createTextNode(SYNC.email ? " · " + SYNC.email : "")]));
+      if (ok && Drive.canRefresh()) info.appendChild(el("p", { class: "muted", text: "Permanent key on - no more reconnecting." }));
+      info.appendChild(el("p", {}, [el("b", { text: "Last sync: " + when(SYNC.lastSync) })]));
+      if (syncState === "err") info.appendChild(el("p", { class: "bad", text: "Last try failed: " + syncErr }));
+      info.appendChild(el("p", { class: "muted", text: live().length + (live().length === 1 ? " order" : " orders") + " · Drive folder \"" + Drive.folderName() + "\"" }));
+      body.appendChild(info);
+      var sn = el("button", { type: "button", class: "primary act", text: syncing ? "Syncing..." : ok ? "Sync now" : "Reconnect Google Drive" });
+      sn.addEventListener("click", function () { syncNow(true); });
+      body.appendChild(sn);
+      if (ok && Drive.hasServer() && !Drive.canRefresh()) {
+        var pk = el("button", { type: "button", class: "primary act sec2", text: "🔑 Turn on permanent key" });
+        pk.addEventListener("click", function () {
+          Drive.grantKey(SYNC.email).then(function () {
+            toast(Drive.canRefresh() ? "Permanent key on. No more reconnecting." : "Google did not give a permanent key.");
+            syncNow(false);
+          }).catch(function (e) { toast("Could not turn on: " + e.message); });
+        });
+        body.appendChild(pk);
+      }
+      var dc = el("button", { type: "button", class: "primary act sec2", text: "Disconnect Google Drive" });
+      dc.addEventListener("click", disconnect);
+      body.appendChild(dc);
+    }
+    $("sheet").hidden = false;
+  }
+  var silentTry = 0;
+  /* the 1-hour key ran out and there is no permanent key: the first tap reconnects quietly (Google needs a tap) */
+  document.addEventListener("click", function (e) {
+    if (!window.Drive || !SYNC.on || !SYNC.email || Drive.connected() || syncing || Date.now() - silentTry < 60000) return;
+    if (e.target.closest && e.target.closest("#cloudBtn,.banner,#sheet")) return;
+    silentTry = Date.now();
+    Drive.getToken(false, SYNC.email).then(function () { syncNow(false); }).catch(function () { /* stays "reconnect" */ });
+  });
+  function autoPull() { if (SYNC.on && window.Drive && Drive.connected() && !document.hidden && !syncing) syncNow(false); }
 
   /* ---------- wire up ---------- */
   loadModels();
@@ -645,8 +864,14 @@
     current.updated = Date.now();
     var i = orders.findIndex(function (o) { return o.id === current.id; });
     if (i < 0) orders.unshift(current); else orders[i] = current;
-    if (saveAll(orders)) toast("Saved");
+    dirty = false;
+    if (saveAll(orders, true)) { toast("Saved"); syncSoon(); }
   });
+  if ($("cloudBtn")) $("cloudBtn").addEventListener("click", function () { if (window.Drive) driveSheet(); });
+  document.addEventListener("visibilitychange", autoPull);
+  setInterval(autoPull, 60000);
+  updateCloud();
+  if (SYNC.on && window.Drive && Drive.connected()) setTimeout(autoPull, 800); /* fetch the latest orders when the app opens */
   $("sheetClose").addEventListener("click", closeSheet);
   $("sheet").addEventListener("click", function (e) { if (e.target.id === "sheet") closeSheet(); });
   window.addEventListener("hashchange", function () { if (location.hash !== "#edit" && current) showList(); });
@@ -658,5 +883,5 @@
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !window.__VSO_STANDALONE) {
     navigator.serviceWorker.register("sw.js").catch(function () { /* offline cache unavailable */ });
   }
-  window.__vso = { orders: function () { return orders; }, makePdf: function () { return makePdf(); } };
+  window.__vso = { orders: function () { return live(); }, makePdf: function () { return makePdf(); }, merge: mergeOrders };
 })();

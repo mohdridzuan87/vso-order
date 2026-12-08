@@ -14,6 +14,7 @@
 <header class="bar">
   <button id="backBtn" class="iconbtn" hidden aria-label="Back">&#8592;</button>
   <div class="bar-title"><span class="brand">TOYOTA</span> <span id="title">VSO Orders</span></div>
+  <button id="cloudBtn" class="iconbtn cloudbtn" hidden aria-label="Google Drive sync">&#9729;<i></i></button>
   <button id="menuBtn" class="iconbtn" hidden aria-label="More">&#8942;</button>
 </header>
 
@@ -45,6 +46,9 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="vendor/jspdf.umd.min.js"></script>
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script src="drive.js"></script>
 <script src="core.js"></script>
 <script src="app.js"></script>
 </body>

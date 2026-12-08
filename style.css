@@ -103,3 +103,14 @@ details.sec[open] > summary { border-bottom: 1px solid var(--line); }
 
 .toast { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); background: #333; color: #fff; padding: 10px 16px;
   border-radius: 20px; font-size: 14px; z-index: 50; max-width: 90vw; text-align: center; }
+
+/* Google Drive sync */
+.cloudbtn { position: relative; font-size: 22px; }
+.cloudbtn i { position: absolute; right: 5px; bottom: 7px; width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.45); border: 1.5px solid #C8102E; }
+.cloudbtn.on i { background: #25D366; }
+.cloudbtn.busy i { background: #ffcc00; }
+.cloudbtn.err i, .cloudbtn.off i { background: #111; }
+.banner { display: block; width: 100%; text-align: left; background: #fff4e5; color: #8a4b00; border: 1px solid #ffd8a8; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; font-weight: 600; }
+.drv p { margin: 6px 0; font-size: 14px; line-height: 1.45; }
+.drv .muted { color: var(--muted); font-size: 13px; }
+.drv .bad { color: var(--red); font-size: 13px; word-break: break-word; }
