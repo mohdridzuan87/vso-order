@@ -105,8 +105,10 @@ details.sec[open] > summary { border-bottom: 1px solid var(--line); }
   border-radius: 20px; font-size: 14px; z-index: 50; max-width: 90vw; text-align: center; }
 
 /* Google Drive sync */
-.cloudbtn { position: relative; font-size: 22px; }
-.cloudbtn i { position: absolute; right: 5px; bottom: 7px; width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.45); border: 1.5px solid #C8102E; }
+.cloudbtn { position: relative; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: #fff; }
+.cloudbtn:active { background: #f0f0f2; }
+.cloudbtn svg { width: 22px; height: 20px; display: block; }
+.cloudbtn i { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: #c7c7cc; border: 2px solid #fff; }
 .cloudbtn.on i { background: #25D366; }
 .cloudbtn.busy i { background: #ffcc00; }
 .cloudbtn.err i, .cloudbtn.off i { background: #111; }
