@@ -146,13 +146,15 @@
       var qs = encodeURIComponent("(" + names.map(function (n) { return "name='" + esc(n) + "'"; }).join(" or ") +
         ") and mimeType='application/vnd.google-apps.folder' and trashed=false");
       return api(API + "?q=" + qs + "&spaces=drive&fields=files(id)&pageSize=20").then(js).then(function (j) {
-        return (j.files || []).reduce(function (p, old) {
+        /* also app files left at the top of My Drive (made before the apps had a folder) */
+        return (j.files || []).concat([{ id: "root" }]).reduce(function (p, old) {
           return p.then(function () {
-            var cq = encodeURIComponent("'" + old.id + "' in parents and trashed=false");
-            return api(API + "?q=" + cq + "&spaces=drive&fields=files(id)&pageSize=500").then(js).then(function (k) {
+            var cq = encodeURIComponent("'" + old.id + "' in parents and trashed=false" + (old.id !== "root" ? "" :
+              " and (name contains 'Data SA Hub' or name contains 'Data VSO Order' or name contains 'Data Follow Up Customer')"));
+            return api(API + "?q=" + cq + "&spaces=drive&fields=files(id,parents)&pageSize=500").then(js).then(function (k) {
               return (k.files || []).reduce(function (p2, f) {
                 return p2.then(function () {
-                  return api(API + "/" + f.id + "?addParents=" + encodeURIComponent(dest) + "&removeParents=" + encodeURIComponent(old.id) + "&fields=id",
+                  return api(API + "/" + f.id + "?addParents=" + encodeURIComponent(dest) + "&removeParents=" + encodeURIComponent((f.parents || [old.id]).join(",")) + "&fields=id",
                     { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" }).then(function () { moved++; });
                 });
               }, Promise.resolve());
