@@ -29,7 +29,7 @@
       T("orderno", "Order No. (e.g. B888934)"), T("date", "Date", { type: "date" }),
       T("outlet_code", "Outlet Code"), T("outlet_address", "Outlet Address", { type: "textarea" }),
       T("sa_name", "SA's Name"), T("sa_staff", "SA's Staff No.")] },
-    { title: "2. Customer", open: true, fields: [
+    { title: "2. Customer", open: true, pre: bankRefButton, fields: [
       T("name", "Name", { ph: "Wan Jasni" }), T("cust_id", "Customer's ID"), T("ic", "IC / Biz Reg / Passport No"),
       T("address", "Address", { type: "textarea" }), T("postcode", "Post Code", { mode: "numeric" }),
       T("email", "Email", { type: "email" }), T("tel_mobile", "Tel (Mobile)", { type: "tel", ph: "012-345 6789" }),
@@ -177,7 +177,6 @@
   function customBody(kind) {
     var b = [];
     if (kind === "vehicle") {
-      b.push(bankRefButton());
       b.push(comboField("model_desc", "Model Description", modelItems, "Select or type the model"));
       b.push(field(T("model_code", "Model Code", { ph: "Select Model Description First" })));
       b.push(comboField("colour_desc", "Colour Description", colourItems, "Select or type the colour"));
@@ -234,7 +233,7 @@
     var form = $("form");
     form.innerHTML = "";
     SECTIONS.forEach(function (s) {
-      var body = el("div", { class: "sec-body" }, s.custom ? customBody(s.custom) : s.fields.map(field));
+      var body = el("div", { class: "sec-body" }, (s.pre ? [s.pre()] : []).concat(s.custom ? customBody(s.custom) : s.fields.map(field)));
       var d = el("details", { class: "sec" }, [el("summary", { text: s.title }), body]);
       if (s.open) d.open = true;
       form.appendChild(d);
@@ -555,11 +554,13 @@
     p.then(function () { toast("Copied. Open Follow Up Cust > Add Data From VSO > Paste"); })
       .catch(function () { toast("Could not copy - allow clipboard access and try again"); });
   }
-  /* ---------- fill the car from the customer's Bank Reference PDF ----------
-     The customer form (mohdridzuan87.github.io/maklumat-pelanggan) asks for Car model, Car variant and Colour.
-     Its PDF carries them as hidden data ("BANKREF1:" + JSON in the PDF Subject). Older PDFs without it are read
-     from their visible text (label, then value). Fills Model Description + Colour Description, which then fill
-     the codes and prices as if chosen from the list. */
+  /* ---------- fill from the customer's Bank Reference PDF ----------
+     The customer form (mohdridzuan87.github.io/maklumat-pelanggan) is shared as a PDF. That PDF carries the
+     answers VSO needs as hidden data ("BANKREF1:" + JSON in the PDF Subject). A PDF without it is read from its
+     visible text instead: the label (normal font), then the value (bold font, may wrap onto more lines).
+     Fills Name, IC, Address (-> Post Code), Email, Tel (Mobile), Tel (Office), Model Description (-> Model Code
+     and prices) and Colour Description (-> Colour Code), as if typed / chosen from the list. */
+  var BR_KEYS = ["name", "ic", "address", "email", "tel_mobile", "tel_office", "model_desc", "colour_desc"];
   function bankRefButton() {
     var inp = el("input", { type: "file", accept: "application/pdf,.pdf", hidden: "hidden" });
     var btn = el("button", { type: "button", class: "primary act bankref", text: "Fill from Bank Reference PDF" });
@@ -568,14 +569,14 @@
       var f = inp.files && inp.files[0]; if (!f || !current) return;
       var rd = new FileReader();
       rd.onload = function () {
-        var r = parseBankRef(new TextDecoder("latin1").decode(new Uint8Array(rd.result)));
-        if (!r || (!r.variant && !r.colour)) { toast("No car found in this PDF - is it the customer's Bank Reference PDF?"); return; }
+        var r = bankRefValues(parseBankRef(new TextDecoder("latin1").decode(new Uint8Array(rd.result))));
+        if (!Object.keys(r).length) { toast("Nothing found in this PDF - is it the customer's Bank Reference PDF?"); return; }
         fillFromBankRef(r);
       };
       rd.onerror = function () { toast("Could not read the PDF"); };
       rd.readAsArrayBuffer(f);
     });
-    return el("div", { class: "f" }, [btn, inp, hint("Customer sent the Bank Reference PDF? Choose it here to fill the car model, variant and colour.")]);
+    return el("div", { class: "f" }, [btn, inp, hint("Customer sent the Bank Reference PDF? Choose it to fill name, IC, address, email, phones, model and colour.")]);
   }
   /* PDF string escapes: \( \) \\ \n ... and \ddd (octal) */
   function pdfUnesc(x) { return x.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, function (m, c) {
@@ -585,32 +586,58 @@
     var i = raw.indexOf("BANKREF1:");
     if (i >= 0) {
       var m = /^BANKREF1:((?:[^\\)]|\\.)*)\)/.exec(raw.slice(i));
-      if (m) try { var j = JSON.parse(pdfUnesc(m[1])); return { model: j.model || "", variant: j.variant || "", colour: j.colour || "" }; } catch (e) { /* fall back to text */ }
+      if (m) try { return JSON.parse(pdfUnesc(m[1])); } catch (e) { /* read the visible text instead */ }
     }
-    var str = [], re = /\(((?:[^\\)]|\\.)*)\)\s*(?:Tj|')/g, t;   /* text drawn on the page, in order */
-    while ((t = re.exec(raw))) str.push(pdfUnesc(t[1]).trim());
-    /* the value after a label; a long value wraps onto more lines, so join them up to the next label / section */
-    var STOP = /^(Car model|Model kereta|Car variant|Varian kereta|Colour|Warna|\d+[A-Z]?\. .*)$/i;
-    function after(rx) {
-      for (var k = 0; k < str.length - 1; k++) if (rx.test(str[k])) {
-        var out = [];
-        for (var n = k + 1; n < str.length && !STOP.test(str[n]); n++) out.push(str[n]);
+    var items = [], re = /\/(F\d+)\s+[\d.]+\s+Tf|\(((?:[^\\)]|\\.)*)\)\s*(?:Tj|')/g, t, font = "";
+    while ((t = re.exec(raw))) { if (t[1]) font = t[1]; else items.push({ f: font, s: pdfUnesc(t[2]).trim() }); }
+    function after(rx) { /* the first row with this label (customer's own rows come before spouse / contacts) */
+      for (var k = 0; k < items.length - 1; k++) if (rx.test(items[k].s)) {
+        var out = [], lf = items[k].f;
+        for (var n = k + 1; n < items.length && items[n].f !== lf && !/^\d+[A-Z]?\. /.test(items[n].s); n++) out.push(items[n].s);
         return out.join(" ").replace(/\s+/g, " ").trim();
       }
       return "";
     }
-    return { model: after(/^(Car model|Model kereta)$/i), variant: after(/^(Car variant|Varian kereta)$/i), colour: after(/^(Colour|Warna)$/i) };
+    return {
+      name: after(/^(Full name|Nama penuh)$/i), ic: after(/^(IC number|No\. I\/C)$/i),
+      address: after(/^(Home address|Alamat kediaman)$/i), email: after(/^(Email|E-mel)$/i),
+      tel_mobile: after(/^(Mobile number|No\. telefon bimbit)$/i), tel_office: after(/^(Office phone number|No\. telefon pejabat)$/i),
+      variant: after(/^(Car variant|Varian kereta)$/i), colour: after(/^(Colour|Warna)$/i)
+    };
+  }
+  /* PDF values -> VSO keys, tidied the way VSO stores them; blanks and "-" are left out */
+  function bankRefValues(j) {
+    var out = {}, U = function (v) { return String(v || "").replace(/\s+/g, " ").trim().toUpperCase(); };
+    if (!j) return out;
+    var v = {
+      name: U(j.name), ic: String(j.ic || "").replace(/\s*\(.*\)\s*$/, "").trim(), /* "900101-01-1234 (36 years old)" */
+      address: U(j.address), email: String(j.email || "").trim(),
+      tel_mobile: V.formatTel(String(j.tel_mobile || "").trim()), tel_office: V.formatTel(String(j.tel_office || "").trim()),
+      model_desc: U(j.variant), colour_desc: U(j.colour)
+    };
+    BR_KEYS.forEach(function (k) { if (v[k] && v[k] !== "-") out[k] = v[k]; });
+    return out;
   }
   function fillFromBankRef(r) {
-    var vd = String(r.variant || "").trim().toUpperCase(), cn = String(r.colour || "").trim().toUpperCase();
-    if (vd) { setValue("model_desc", vd); autoModel(); }
-    if (cn) { setValue("colour_desc", cn); autoColour(); }
+    var d = current.data;
+    var diff = BR_KEYS.filter(function (k) { return r[k] && d[k] && String(d[k]).trim() !== "" && String(d[k]).trim().toUpperCase() !== r[k].toUpperCase(); });
+    if (diff.length && !confirm("This order already has different details (" + diff.length + " field" + (diff.length > 1 ? "s" : "") +
+      "). Replace them with the Bank Reference PDF?")) return;
+    BR_KEYS.forEach(function (k) {
+      if (!r[k]) return;
+      setValue(k, r[k]);
+      if (k === "address") autoPostcode();
+      else if (k === "model_desc") autoModel();
+      else if (k === "colour_desc") autoColour();
+    });
     refreshCalc(); scheduleSave();
-    var sec = fieldEl("model_desc") && fieldEl("model_desc").closest("details"); if (sec) sec.open = true;
+    ["name", "model_desc"].forEach(function (k) { var n = fieldEl(k), s = n && n.closest("details"); if (s) s.open = true; });
     var miss = [];
-    if (vd && !findVariant(vd)) miss.push("model");
-    if (cn && !(currentVariant() && currentVariant().colours.some(function (c) { return c.name === cn; }))) miss.push("colour");
-    toast(miss.length ? "Filled - but the " + miss.join(" and ") + " is not in the price list, check it" : "Filled: " + [vd, cn].filter(Boolean).join(" / "));
+    if (r.model_desc && !findVariant(r.model_desc)) miss.push("model");
+    if (r.colour_desc && !(currentVariant() && currentVariant().colours.some(function (c) { return c.name === r.colour_desc; }))) miss.push("colour");
+    var n = Object.keys(r).length;
+    toast(miss.length ? "Filled " + n + " fields - but the " + miss.join(" and ") + " is not in the price list, check it"
+                      : "Filled " + n + " fields from the Bank Reference PDF");
   }
   function openOrder(id) {
     var o = orders.find(function (x) { return x.id === id && !x.deleted; });
