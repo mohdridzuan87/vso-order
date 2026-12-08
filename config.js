@@ -5,6 +5,6 @@
 window.VSO_CONFIG = {
   googleClientId: "257910466877-hrdm7uu70uskqnamkk3232gbefpvi92m.apps.googleusercontent.com",
   driveFileName: "Data VSO Order",
-  driveFolderName: "App VSO Order - Wan Jasni",
+  driveFolderName: "SA Hub Data",
   tokenServer: "https://fuc-token.mohdridzuanjasni.workers.dev"
 };

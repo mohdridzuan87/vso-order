@@ -130,8 +130,43 @@
   /* new files go into the folder; if the folder fails the file is still saved (Drive root) */
   function parentsOrNone() { return folder().then(function (f) { return [f]; }, function () { return undefined; }); }
 
+  /* Wan 8 Dec 2026: SEMUA fail sync (SA Hub, VSO Order, Follow Up Cust) dalam SATU folder Drive "SA Hub Data".
+     Sekali setiap kali app dibuka: fail dalam folder lama dipindah ke folder ini (id fail sama, tiada yang dipadam;
+     fail dicari ikut nama di seluruh Drive, jadi sync tidak terjejas). Folder lama yang kosong dibiarkan, tidak dibuang. */
+  var OLD_FOLDERS = ["App SA Hub", "App VSO Order - Wan Jasni", "App Follow Up Customer - Wan Jasni"];
+  var gathering = null;
+  function gatherOld() {
+    if (gathering) return gathering;
+    var esc = function (s) { return String(s).split("'").join("\\'"); };
+    var js = function (r) { return r.json(); };
+    var names = OLD_FOLDERS.filter(function (n) { return n !== folderName(); });
+    if (!names.length) return Promise.resolve(0);
+    var moved = 0;
+    gathering = folder().then(function (dest) {
+      var qs = encodeURIComponent("(" + names.map(function (n) { return "name='" + esc(n) + "'"; }).join(" or ") +
+        ") and mimeType='application/vnd.google-apps.folder' and trashed=false");
+      return api(API + "?q=" + qs + "&spaces=drive&fields=files(id)&pageSize=20").then(js).then(function (j) {
+        return (j.files || []).reduce(function (p, old) {
+          return p.then(function () {
+            var cq = encodeURIComponent("'" + old.id + "' in parents and trashed=false");
+            return api(API + "?q=" + cq + "&spaces=drive&fields=files(id)&pageSize=500").then(js).then(function (k) {
+              return (k.files || []).reduce(function (p2, f) {
+                return p2.then(function () {
+                  return api(API + "/" + f.id + "?addParents=" + encodeURIComponent(dest) + "&removeParents=" + encodeURIComponent(old.id) + "&fields=id",
+                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" }).then(function () { moved++; });
+                });
+              }, Promise.resolve());
+            });
+          });
+        }, Promise.resolve());
+      });
+    }).then(function () { return moved; }, function (e) { gathering = null; if (e && e.message === "AUTH_EXPIRED") throw e; return moved; });
+    return gathering;
+  }
+
   /* every data file with this name (another phone may have created its own) */
   function findFiles() {
+    gatherOld().catch(function () {});
     var qs = encodeURIComponent("name='" + q(fileName()) + "' and trashed=false");
     return api(API + "?q=" + qs + "&spaces=drive&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=50").then(json)
       .then(function (j) { return j.files || []; });
