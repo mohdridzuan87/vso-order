@@ -567,16 +567,25 @@
     btn.addEventListener("click", function () { inp.value = ""; inp.click(); });
     inp.addEventListener("change", function () {
       var f = inp.files && inp.files[0]; if (!f || !current) return;
-      var rd = new FileReader();
-      rd.onload = function () {
-        var r = bankRefValues(parseBankRef(new TextDecoder("latin1").decode(new Uint8Array(rd.result))));
-        if (!Object.keys(r).length) { toast("Nothing found in this PDF - is it the customer's Bank Reference PDF?"); return; }
-        fillFromBankRef(r);
-      };
-      rd.onerror = function () { toast("Could not read the PDF"); };
-      rd.readAsArrayBuffer(f);
+      readBankRef(f, fillFromBankRef);
     });
     return el("div", { class: "f" }, [btn, inp, hint("Customer sent the Bank Reference PDF? Choose it to fill name, IC, address, email, phones, model and colour.")]);
+  }
+  /* Read a Bank Reference PDF; calls done(values) only when something was found */
+  function readBankRef(f, done) {
+    var rd = new FileReader();
+    rd.onload = function () {
+      var r = bankRefValues(parseBankRef(new TextDecoder("latin1").decode(new Uint8Array(rd.result))));
+      if (!Object.keys(r).length) { toast("Nothing found in this PDF - is it the customer's Bank Reference PDF?"); return; }
+      done(r);
+    };
+    rd.onerror = function () { toast("Could not read the PDF"); };
+    rd.readAsArrayBuffer(f);
+  }
+  /* List screen "Import PDF Bank Ref": pick the PDF, then a new order opens already filled */
+  function importBankRefOrder() {
+    var inp = $("importFile"), f = inp.files && inp.files[0]; if (!f) return;
+    readBankRef(f, function (r) { newOrder(); fillFromBankRef(r); });
   }
   /* PDF string escapes: \( \) \\ \n ... and \ddd (octal) */
   function pdfUnesc(x) { return x.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, function (m, c) {
@@ -941,6 +950,8 @@
   loadModels();
   buildForm();
   $("newBtn").addEventListener("click", newOrder);
+  $("importBtn").addEventListener("click", function () { $("importFile").value = ""; $("importFile").click(); });
+  $("importFile").addEventListener("change", importBankRefOrder);
   $("backBtn").addEventListener("click", function () { if (location.hash === "#edit") history.back(); else showList(); });
   $("pdfBtn").addEventListener("click", openSheet);
   $("saveBtn").addEventListener("click", function () {

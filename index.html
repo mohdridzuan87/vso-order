@@ -21,7 +21,11 @@
 <main id="listView">
   <div id="orderList"></div>
   <p id="emptyMsg" class="empty" hidden>No orders yet.<br>Tap <b>+ New order</b> to start a Retail Customer Order.</p>
-  <button id="newBtn" class="fab">+ New order</button>
+  <div class="fabs">
+    <button id="importBtn" class="fab fab2">Import PDF Bank Ref</button>
+    <button id="newBtn" class="fab">+ New order</button>
+    <input type="file" id="importFile" accept="application/pdf,.pdf" hidden>
+  </div>
 </main>
 
 <main id="editView" hidden>
