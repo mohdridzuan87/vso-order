@@ -119,3 +119,6 @@ details.sec[open] > summary { border-bottom: 1px solid var(--line); }
 
 /* "Fill from Bank Reference PDF" (Vehicle section) */
 .bankref { display: block; width: 100%; text-align: center; }
+
+/* "Link To Follow Up App" button on the order list: two short lines, smaller text */
+.small.fu { font-size: 11px; line-height: 1.15; padding: 4px 8px; }
