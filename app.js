@@ -177,6 +177,7 @@
   function customBody(kind) {
     var b = [];
     if (kind === "vehicle") {
+      b.push(bankRefButton());
       b.push(comboField("model_desc", "Model Description", modelItems, "Select or type the model"));
       b.push(field(T("model_code", "Model Code", { ph: "Select Model Description First" })));
       b.push(comboField("colour_desc", "Colour Description", colourItems, "Select or type the colour"));
@@ -553,6 +554,63 @@
     var p = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(s).catch(function () { return legacyCopy(s); }) : legacyCopy(s);
     p.then(function () { toast("Copied. Open Follow Up Cust > Add Data From VSO > Paste"); })
       .catch(function () { toast("Could not copy - allow clipboard access and try again"); });
+  }
+  /* ---------- fill the car from the customer's Bank Reference PDF ----------
+     The customer form (mohdridzuan87.github.io/maklumat-pelanggan) asks for Car model, Car variant and Colour.
+     Its PDF carries them as hidden data ("BANKREF1:" + JSON in the PDF Subject). Older PDFs without it are read
+     from their visible text (label, then value). Fills Model Description + Colour Description, which then fill
+     the codes and prices as if chosen from the list. */
+  function bankRefButton() {
+    var inp = el("input", { type: "file", accept: "application/pdf,.pdf", hidden: "hidden" });
+    var btn = el("button", { type: "button", class: "primary act bankref", text: "Fill from Bank Reference PDF" });
+    btn.addEventListener("click", function () { inp.value = ""; inp.click(); });
+    inp.addEventListener("change", function () {
+      var f = inp.files && inp.files[0]; if (!f || !current) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        var r = parseBankRef(new TextDecoder("latin1").decode(new Uint8Array(rd.result)));
+        if (!r || (!r.variant && !r.colour)) { toast("No car found in this PDF - is it the customer's Bank Reference PDF?"); return; }
+        fillFromBankRef(r);
+      };
+      rd.onerror = function () { toast("Could not read the PDF"); };
+      rd.readAsArrayBuffer(f);
+    });
+    return el("div", { class: "f" }, [btn, inp, hint("Customer sent the Bank Reference PDF? Choose it here to fill the car model, variant and colour.")]);
+  }
+  /* PDF string escapes: \( \) \\ \n ... and \ddd (octal) */
+  function pdfUnesc(x) { return x.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g, function (m, c) {
+    if (/^[0-7]/.test(c)) return String.fromCharCode(parseInt(c, 8));
+    return { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" }[c] || c; }); }
+  function parseBankRef(raw) {
+    var i = raw.indexOf("BANKREF1:");
+    if (i >= 0) {
+      var m = /^BANKREF1:((?:[^\\)]|\\.)*)\)/.exec(raw.slice(i));
+      if (m) try { var j = JSON.parse(pdfUnesc(m[1])); return { model: j.model || "", variant: j.variant || "", colour: j.colour || "" }; } catch (e) { /* fall back to text */ }
+    }
+    var str = [], re = /\(((?:[^\\)]|\\.)*)\)\s*(?:Tj|')/g, t;   /* text drawn on the page, in order */
+    while ((t = re.exec(raw))) str.push(pdfUnesc(t[1]).trim());
+    /* the value after a label; a long value wraps onto more lines, so join them up to the next label / section */
+    var STOP = /^(Car model|Model kereta|Car variant|Varian kereta|Colour|Warna|\d+[A-Z]?\. .*)$/i;
+    function after(rx) {
+      for (var k = 0; k < str.length - 1; k++) if (rx.test(str[k])) {
+        var out = [];
+        for (var n = k + 1; n < str.length && !STOP.test(str[n]); n++) out.push(str[n]);
+        return out.join(" ").replace(/\s+/g, " ").trim();
+      }
+      return "";
+    }
+    return { model: after(/^(Car model|Model kereta)$/i), variant: after(/^(Car variant|Varian kereta)$/i), colour: after(/^(Colour|Warna)$/i) };
+  }
+  function fillFromBankRef(r) {
+    var vd = String(r.variant || "").trim().toUpperCase(), cn = String(r.colour || "").trim().toUpperCase();
+    if (vd) { setValue("model_desc", vd); autoModel(); }
+    if (cn) { setValue("colour_desc", cn); autoColour(); }
+    refreshCalc(); scheduleSave();
+    var sec = fieldEl("model_desc") && fieldEl("model_desc").closest("details"); if (sec) sec.open = true;
+    var miss = [];
+    if (vd && !findVariant(vd)) miss.push("model");
+    if (cn && !(currentVariant() && currentVariant().colours.some(function (c) { return c.name === cn; }))) miss.push("colour");
+    toast(miss.length ? "Filled - but the " + miss.join(" and ") + " is not in the price list, check it" : "Filled: " + [vd, cn].filter(Boolean).join(" / "));
   }
   function openOrder(id) {
     var o = orders.find(function (x) { return x.id === id && !x.deleted; });

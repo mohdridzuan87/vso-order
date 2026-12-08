@@ -116,3 +116,6 @@ details.sec[open] > summary { border-bottom: 1px solid var(--line); }
 .drv p { margin: 6px 0; font-size: 14px; line-height: 1.45; }
 .drv .muted { color: var(--muted); font-size: 13px; }
 .drv .bad { color: var(--red); font-size: 13px; word-break: break-word; }
+
+/* "Fill from Bank Reference PDF" (Vehicle section) */
+.bankref { display: block; width: 100%; text-align: center; }
