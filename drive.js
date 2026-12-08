@@ -150,9 +150,9 @@
         return (j.files || []).concat([{ id: "root" }]).reduce(function (p, old) {
           return p.then(function () {
             var cq = encodeURIComponent("'" + old.id + "' in parents and trashed=false" + (old.id !== "root" ? "" :
-              " and (name contains 'Data SA Hub' or name contains 'Data VSO Order' or name contains 'Data Follow Up Customer')"));
+              " and mimeType != 'application/vnd.google-apps.folder' and (name contains 'Data SA Hub' or name contains 'Data VSO Order' or name contains 'Data Follow Up Customer')"));
             return api(API + "?q=" + cq + "&spaces=drive&fields=files(id,parents)&pageSize=500").then(js).then(function (k) {
-              return (k.files || []).reduce(function (p2, f) {
+              return (k.files || []).filter(function (f) { return f.id !== dest; }).reduce(function (p2, f) {
                 return p2.then(function () {
                   return api(API + "/" + f.id + "?addParents=" + encodeURIComponent(dest) + "&removeParents=" + encodeURIComponent((f.parents || [old.id]).join(",")) + "&fields=id",
                     { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" }).then(function () { moved++; });
