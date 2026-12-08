@@ -517,7 +517,7 @@
         el("div", { class: "amt", text: "Due: " + rm(c.dueCust) })]);
       var dup = el("button", { class: "small", text: "Copy" });
       var del = el("button", { class: "small danger", text: "Delete" });
-      var fu = el("button", { class: "small fu", html: "Link To<br>Follow Up App" });
+      var fu = el("button", { class: "small fu", html: "Copy Info To<br>Follow Up App" });
       var card = el("div", { class: "order" }, [info, el("div", { class: "acts" }, [fu, dup, del])]);
       info.addEventListener("click", function () { openOrder(o.id); });
       fu.addEventListener("click", function () { copyForFollowUp(o.data); });
