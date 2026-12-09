@@ -745,7 +745,7 @@
   /* ---------- Google Drive sync (optional, same way as the Follow Up Cust app) ----------
      The orders are kept in the user's own Google Drive (file "Data VSO Order" in the folder
      "App VSO Order - Wan Jasni"). Changes are merged per order by their "updated" time, never replaced as a whole:
-     a new phone first reads EVERY data file, makes a "(backup YYYY-MM-DD)" copy, then writes the merged list.
+     a new phone first reads EVERY data file, then writes the merged list to the one data file (no dated backup copies, Wan 9 Dec 2026).
      A file that cannot be read stops the sync with nothing written. Sync runs ~2.5 s after a change, when the app
      is opened or comes back to the screen, and every minute while it is open. */
   var SK = "vso.drive.set";
@@ -845,9 +845,7 @@
         if (st.remote.orders.some(function (o) { return o && o.id && !have[o.id]; })) throw new Error("MERGE_GUARD");
         changed = sig(merged) !== sig(st.remote.orders);
         adopt(merged);
-        if (st.first && st.remote.orders.length) {
-          return Drive.copy(fileId, Drive.fileName() + " (backup " + today() + ")").then(function () { return true; });
-        }
+        if (st.first && st.remote.orders.length) return true;   /* one data file only, no dated backup copies (Wan 9 Dec 2026) */
       }
       return changed || !fileId;
     }).then(function (upload) {
