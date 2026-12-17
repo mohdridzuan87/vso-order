@@ -8,5 +8,5 @@ window.VSO_CONFIG = {
   driveFolderName: "SA Hub Data",
   tokenServer: "https://fuc-token.mohdridzuanjasni.workers.dev",
   /* GoatCounter site code for the daily usage count (stats.js). Empty = nothing is counted. */
-  goatcounter: ""
+  goatcounter: "wanjasni"
 };
