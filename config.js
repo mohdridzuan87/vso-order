@@ -6,5 +6,7 @@ window.VSO_CONFIG = {
   googleClientId: "257910466877-hrdm7uu70uskqnamkk3232gbefpvi92m.apps.googleusercontent.com",
   driveFileName: "Data VSO Order",
   driveFolderName: "SA Hub Data",
-  tokenServer: "https://fuc-token.mohdridzuanjasni.workers.dev"
+  tokenServer: "https://fuc-token.mohdridzuanjasni.workers.dev",
+  /* GoatCounter site code for the daily usage count (stats.js). Empty = nothing is counted. */
+  goatcounter: ""
 };
