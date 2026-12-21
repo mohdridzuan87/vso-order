@@ -481,8 +481,23 @@
      order and going back never makes this phone's copy look newer than an edit made on another phone. */
   var dirty = false;
   function scheduleSave() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(saveCurrent, 300); }
+  /* Branches change the pre-filled outlet details: remember them so the next new order starts with them (Wan, 21 Dec 2026) */
+  var DEFAULT_KEYS = ["outlet_code", "outlet_address", "sa_name", "sa_staff", "sig_name", "sig_desig"];
+  function loadDefaults() {
+    try { return JSON.parse(localStorage.getItem(STORE + "-defaults")) || {}; } catch (e) { return {}; }
+  }
+  function rememberDefaults() {
+    if (!current) return;
+    var def = loadDefaults();
+    DEFAULT_KEYS.forEach(function (k) {
+      var v = current.data[k];
+      if (typeof v === "string" && v.trim()) def[k] = v; else if (k === "outlet_address") delete def[k];
+    });
+    try { localStorage.setItem(STORE + "-defaults", JSON.stringify(def)); } catch (e) { /* ignore */ }
+  }
   function saveCurrent() {
     if (!current || !dirty) return;
+    rememberDefaults();
     dirty = false;
     current.updated = Date.now();
     var i = orders.findIndex(function (o) { return o.id === current.id; });
@@ -661,8 +676,10 @@
   function newOrder() {
     var o = { id: uid(), updated: Date.now(), data: V.emptyOrder() };
     var last = live()[0] && live()[0].data;
-    if (last) ["outlet_code", "sa_name", "sa_staff", "sig_name", "sig_desig"].forEach(function (k) {
-      if (last[k]) o.data[k] = last[k];
+    var def = loadDefaults();
+    DEFAULT_KEYS.forEach(function (k) {
+      if (def[k]) o.data[k] = def[k];            /* remembered outlet details (address etc.) */
+      else if (last && last[k]) o.data[k] = last[k];
     });
     orders.unshift(o); saveAll(orders);
     openOrder(o.id);
@@ -955,6 +972,7 @@
   $("saveBtn").addEventListener("click", function () {
     if (!current) return;
     clearTimeout(saveTimer);
+    rememberDefaults();
     current.updated = Date.now();
     var i = orders.findIndex(function (o) { return o.id === current.id; });
     if (i < 0) orders.unshift(current); else orders[i] = current;
