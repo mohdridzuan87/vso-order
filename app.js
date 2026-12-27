@@ -587,12 +587,47 @@
     return el("div", { class: "f" }, [btn, inp, hint("Customer sent the Bank Reference PDF? Choose it to fill name, IC, address, email, phones, model and colour.")]);
   }
   /* Read a Bank Reference PDF; calls done(values) only when something was found */
+  /* A PDF saved again by Chrome / "Print to PDF" / a PDF editor has its page text compressed (FlateDecode) and
+     loses the hidden BANKREF1 data. Unpack those streams so the visible text can still be read. */
+  function inflateBytes(bytes) {
+    var ds = new DecompressionStream("deflate");
+    var end = bytes.length; /* the line break before "endstream" is not part of the compressed data */
+    while (end > 0 && (bytes[end - 1] === 10 || bytes[end - 1] === 13)) end--;
+    var w = ds.writable.getWriter();
+    w.write(bytes.subarray(0, end)).catch(function () { }); w.close().catch(function () { });
+    return new Response(ds.readable).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function expandPdf(buf) {
+    var bytes = new Uint8Array(buf), raw = new TextDecoder("latin1").decode(bytes);
+    if (typeof DecompressionStream === "undefined") return Promise.resolve({ text: raw, noInflate: true });
+    var re = /stream\r?\n/g, m, jobs = [];
+    while ((m = re.exec(raw))) {
+      var st = m.index + m[0].length, en = raw.indexOf("endstream", st);
+      if (en < 0) break;
+      /* only streams whose dictionary says FlateDecode (the 300 characters before "stream") */
+      if (/\/FlateDecode/.test(raw.slice(Math.max(0, m.index - 300), m.index)))
+        jobs.push({ at: st, len: en - st });
+      re.lastIndex = en;
+    }
+    return Promise.all(jobs.map(function (j) {
+      return inflateBytes(bytes.subarray(j.at, j.at + j.len)).then(function (u) {
+        var t = new TextDecoder("latin1").decode(u);
+        return /\bBT\b[\s\S]*\bTf\b/.test(t) ? t : ""; /* keep page-text streams only (not fonts / images) */
+      }, function () { return ""; });
+    })).then(function (parts) { return { text: raw + "\n" + parts.join("\n"), noInflate: false }; });
+  }
   function readBankRef(f, done) {
     var rd = new FileReader();
     rd.onload = function () {
-      var r = bankRefValues(parseBankRef(new TextDecoder("latin1").decode(new Uint8Array(rd.result))));
-      if (!Object.keys(r).length) { toast("Nothing found in this PDF - is it the customer's Bank Reference PDF?"); return; }
-      done(r);
+      expandPdf(rd.result).then(function (p) {
+        var r = bankRefValues(parseBankRef(p.text));
+        if (!Object.keys(r).length) {
+          toast(p.noInflate ? "This phone cannot unpack this PDF - use the original PDF from the customer form"
+                            : "Nothing found in this PDF - is it the customer's Bank Reference PDF?");
+          return;
+        }
+        done(r);
+      }).catch(function () { toast("Could not read the PDF"); });
     };
     rd.onerror = function () { toast("Could not read the PDF"); };
     rd.readAsArrayBuffer(f);
