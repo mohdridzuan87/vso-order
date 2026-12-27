@@ -575,7 +575,7 @@
      visible text instead: the label (normal font), then the value (bold font, may wrap onto more lines).
      Fills Name, IC, Address (-> Post Code), Email, Tel (Mobile), Tel (Office), Model Description (-> Model Code
      and prices) and Colour Description (-> Colour Code), as if typed / chosen from the list. */
-  var BR_KEYS = ["name", "ic", "address", "email", "tel_mobile", "tel_office", "model_desc", "colour_desc"];
+  var BR_KEYS = ["name", "ic", "address", "postcode", "email", "tel_mobile", "tel_office", "model_desc", "colour_desc"];
   function bankRefButton() {
     var inp = el("input", { type: "file", accept: "application/pdf,.pdf", hidden: "hidden" });
     var btn = el("button", { type: "button", class: "primary act bankref", text: "Fill from Bank Reference PDF" });
@@ -659,7 +659,7 @@
     }
     return {
       name: after(/^(Full name|Nama penuh)$/i), ic: after(/^(IC number|No\. I\/C)$/i),
-      address: after(/^(Home address|Alamat kediaman)$/i), email: after(/^(Email|E-mel)$/i),
+      address: after(/^(Home address|Alamat kediaman)$/i), postcode: after(/^(Postcode|Poskod)$/i), email: after(/^(Email|E-mel)$/i),
       tel_mobile: after(/^(Mobile number|No\. telefon bimbit)$/i), tel_office: after(/^(Office phone number|No\. telefon pejabat)$/i),
       variant: after(/^(Car variant|Varian kereta)$/i), colour: after(/^(Colour|Warna)$/i)
     };
@@ -670,7 +670,7 @@
     if (!j) return out;
     var v = {
       name: U(j.name), ic: String(j.ic || "").replace(/\s*\(.*\)\s*$/, "").trim(), /* "900101-01-1234 (36 years old)" */
-      address: U(j.address), email: String(j.email || "").trim(),
+      address: U(j.address), postcode: (String(j.postcode || "").match(/\d{5}/) || [""])[0], email: String(j.email || "").trim(),
       tel_mobile: V.formatTel(String(j.tel_mobile || "").trim()), tel_office: V.formatTel(String(j.tel_office || "").trim()),
       model_desc: U(j.variant), colour_desc: U(j.colour)
     };
@@ -686,6 +686,7 @@
       if (!r[k]) return;
       setValue(k, r[k]);
       if (k === "address") autoPostcode();
+      else if (k === "postcode") current.data.pc_auto = ""; /* typed by the customer: not an auto-filled value */
       else if (k === "model_desc") autoModel();
       else if (k === "colour_desc") autoColour();
     });
